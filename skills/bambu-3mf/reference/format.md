@@ -16,9 +16,9 @@ Metadata/model_settings.config    part i -> extruder i+1          (XML)
 Metadata/project_settings.config  filament i+1 -> color of part i (JSON)
 ```
 
-Assets behind it: `project_template.json` (the resolved H2C profile),
-`machine_deltas.json` (A1 / P1S / X1C) and `per_filament_keys.json` (the 145
-keys that get replicated per color).
+Behind it: the profile exported by the installed Bambu Studio
+(`scripts/installed_profile.py`) and `per_filament_keys.json` (the 161 keys that
+get replicated per color).
 
 Object ids: meshes are `2 .. 1+N`, the components root is `2+N`, and the build
 item points at the root. `<part id>` in `model_settings.config` must repeat the
@@ -55,7 +55,10 @@ said part 1 was `#5B2A7A`.
 - **`basematerials` looking right in a viewer.** Generic 3MF viewers honor it,
   slicers do not.
 
-## Regenerating `assets/project_template.json`
+## How the profile is exported
+
+`scripts/installed_profile.py` runs the steps below and caches the result. Do
+them by hand only to investigate.
 
 **Resolve the presets first.** A system preset carries only the keys that
 override its `inherits` parent, and its gcode blocks arrive through `include`.
@@ -76,11 +79,25 @@ D="$HOME/Library/Application Support/BambuStudio"
 BS="/Applications/3D Software/BambuStudio.app/Contents/MacOS/BambuStudio"
 "$BS" --datadir "$D" --load-settings "maq.json;proc.json" --load-filaments fil.json \
       --export-3mf mold.3mf --outputdir "$PWD/out" any_model.stl
-# Metadata/project_settings.config of mold.3mf is the new template
+# Metadata/project_settings.config of mold.3mf is the profile
 ```
 
-Then trim every per-filament array back to ONE entry (the writer replicates
-them) and set `filament_ids` to `GFA00` / `filament_colour` to `#FFFFFF`.
+`resolve_preset.py` writes `"from": "system"` into each file, and Bambu 02.09
+needs it: without the key the CLI aborts with *"file maq.json's from
+unsupported"*, and with `"from": "User"` it stops pairing the process with the
+machine — *"process not compatible with printer"*. `--outputdir` must already
+exist, or the export dies with *"Unable to open the file mold.3mf.tmp"*.
+
+A dump with one filament already has every per-filament array at ONE entry
+(one per extruder variant, V of them). Set `filament_ids` to `GFA00` /
+`filament_colour` to `#FFFFFF`.
+
+**Recheck the per-filament list on every new Bambu version.** Dump the same
+setup again with `--load-filaments "fil.json;fil.json"`, and every key whose
+array doubles from the 1-filament dump is per filament. 02.09 added 16 of them
+(`effect_plate_temp`, `filament_diameter_map`, `optional_cooling_fan_speed`,
+`filament_retract_length_toolchange`, …); a key missing from the list leaves
+filaments 2..N on the template's single entry.
 
 Sanity-check the dump before trusting it — these are the tells of an
 unresolved parent chain:
@@ -110,7 +127,7 @@ opens perfectly and dies at slicing.
 
 | table | correct size for N colors | what a wrong one does |
 |---|---|---|
-| the 145 keys in `per_filament_keys.json` | template block (1 or V entries) repeated N× | missing keys leave filaments 2..N on defaults |
+| the 161 keys in `per_filament_keys.json` | template block (1 or V entries) repeated N× | missing keys leave filaments 2..N on defaults |
 | `filament_self_index` | `1×V, 2×V, … N×V` | all `"1"` → *"could not found extruder_type Direct Drive, nozzle_volume_type Standard, filament_index 2"*, then *"No valid nozzle found."* |
 | `flush_volumes_matrix` | one N×N block **per nozzle**: `nozzles × N × N` | *"Flush volumes matrix do not match to the correct size!"* |
 | `flush_volumes_vector` | `2 × N` | same family |
@@ -146,14 +163,12 @@ centered in x, clamped into that intersection with 2 mm of margin. For an
 object so large that nothing fits, it clamps as close as it can and lets the
 slicer complain.
 
-## Other machines: deltas, not dumps
+## Other machines
 
-`assets/machine_deltas.json` holds A1, P1S and X1C as the ~200 keys that differ
-from the H2C, and `write_3mf.profile()` applies one over the template. Deltas
-because the three are **single-extruder**: their "per extruder" and "per
-variant" arrays change length, and swapping the whole key handles that with no
-logic. `project_config` reads `nozzles = len(nozzle_diameter)`, so the flush
-matrix drops from `2N²` to `N²` on its own.
+Each printer is its own export; `PRESETS` in `scripts/installed_profile.py` holds
+the names of its machine, process and filament presets. A1, P1S and X1C are
+**single-extruder**: `project_config` reads `nozzles = len(nozzle_diameter)`, so
+the flush matrix drops from `2N²` to `N²` on its own.
 
 The ~68 kB of gcode cannot be omitted — whoever opens the project slices with
 the gcode inside it, and sending an H2C start sequence to an A1 means a crash

@@ -16,6 +16,11 @@ word and then cannot slice it.
 Resolution order, matching the slicer: parent chain first, then every
 `include`, then the file's own keys. `type`/`name`/`from`/`instantiation`/
 `setting_id` are bookkeeping and are dropped from the parents.
+
+The output does carry `"from": "system"`. Bambu Studio 02.09 refuses a
+`--load-settings` file without it ("file maq.json's from unsupported"), and
+with `"from": "User"` it stops matching the process to the machine ("process
+not compatible with printer").
 """
 
 import json
@@ -64,6 +69,7 @@ def main():
     kind, name, out = sys.argv[1], sys.argv[2], sys.argv[3]
     root = os.path.join(os.environ.get("BBL_DATADIR", DATADIR), "system", "BBL")
     cfg = resolve(kind, name, root)
+    cfg["from"] = "system"     # required by the CLI since 02.09, see the docstring
     with open(out, "w", encoding="utf8") as f:
         json.dump(cfg, f, indent=1, sort_keys=True)
     print("%s  %d keys -> %s" % (name, len(cfg), out))

@@ -32,20 +32,13 @@ import os
 import sys
 import zipfile
 
+from installed_profile import PRESETS, ProfileError, installed_profile
+
 AQUI = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(AQUI, "..", "assets")
-TEMPLATE = os.path.join(ASSETS, "project_template.json")     # H2C, presets resolved
-DELTAS = os.path.join(ASSETS, "machine_deltas.json")         # a1 / p1s / x1c
-REPEAT_KEYS = os.path.join(ASSETS, "per_filament_keys.json")  # the 145 per-filament keys
+REPEAT_KEYS = os.path.join(ASSETS, "per_filament_keys.json")  # the 161 per-filament keys
 
-# The template is the H2C; the others are the ~200 keys that differ. They are
-# single-extruder machines, so their "per extruder" and "per variant" arrays
-# change LENGTH — swapping the whole key is what keeps that free of logic.
-PRINTERS = ("h2c", "a1", "p1s", "x1c")
-
-# The Application string is the trigger: with anything else, Bambu parses
-# project_settings.config and throws it away. The version must be numeric.
-BBS_VERSION = "02.08.02.61"
+PRINTERS = tuple(PRESETS)
 
 # Mesh tessellation budget + matching layer height. `tolerance` is the chord
 # deviation to use when YOU tessellate curves/implicit surfaces; the writer only
@@ -88,19 +81,16 @@ def num(v):
     return repr(round(float(v), 5) + 0.0).rstrip("0").rstrip(".") or "0"
 
 
-def profile(printer="h2c", template=TEMPLATE):
-    """Full machine profile: the H2C template with that machine's delta on top."""
-    if printer not in PRINTERS:
-        printer = "h2c"
-    with open(template, encoding="utf8") as f:
-        cfg = json.load(f)
-    if printer != "h2c":
-        with open(DELTAS, encoding="utf8") as f:
-            cfg.update(json.load(f)[printer])
-    return cfg
+def profile(printer="h2c", template=None):
+    """Full profile for one filament, from the installed Bambu Studio or, when
+    `template` is given, from that project_settings.config file."""
+    if template:
+        with open(template, encoding="utf8") as f:
+            return json.load(f)
+    return installed_profile(printer)
 
 
-def project_config(colors, quality="good", template=TEMPLATE, extras=None,
+def project_config(colors, quality="good", template=None, extras=None,
                    printer="h2c", bbox=None):
     """Complete project_settings.config with one filament per color.
 
@@ -124,7 +114,7 @@ def project_config(colors, quality="good", template=TEMPLATE, extras=None,
     """
     cfg = profile(printer, template)
     n = len(colors)
-    # V and B come from the TEMPLATE, before anything is replicated.
+    # V and B come from the profile, before anything is replicated.
     variants = cfg.get("filament_extruder_variant") or ["x"]
     v = len(variants)
     b = len(cfg.get("nozzle_diameter") or ["0.4"])
@@ -254,7 +244,7 @@ def object_xml(vertices, triangles, obj_id, pindex, out):
     out.append("</triangles>\n</mesh>\n</object>\n")
 
 
-def write_3mf(parts, path, name="model", quality="good", template=TEMPLATE, extras=None,
+def write_3mf(parts, path, name="model", quality="good", template=None, extras=None,
               printer="h2c"):
     """parts: list of dicts with color, vertices, triangles and optional name.
 
@@ -274,12 +264,15 @@ def write_3mf(parts, path, name="model", quality="good", template=TEMPLATE, extr
         bbox = ((min(v[0] for v in pts) + cx, min(v[1] for v in pts) + cy),
                 (max(v[0] for v in pts) + cx, max(v[1] for v in pts) + cy))
     project = project_config(colors, quality, template, extras, printer, bbox)
+    # The Application string is the trigger: with anything else, Bambu parses
+    # project_settings.config and throws it away. The version must be numeric.
+    version = json.loads(project)["version"]
 
     m = ['<?xml version="1.0" encoding="UTF-8"?>\n'
          '<model unit="millimeter" xml:lang="en-US" '
          'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n'
          # the trigger — see reference/format.md
-         '<metadata name="Application">BambuStudio-%s</metadata>\n' % BBS_VERSION,
+         '<metadata name="Application">BambuStudio-%s</metadata>\n' % version,
          '<metadata name="Title">%s</metadata>\n' % title,
          '<resources>\n<basematerials id="1">\n']
     # kept for generic 3MF viewers only; Bambu ignores basematerials
@@ -346,8 +339,11 @@ def main():
     a = ap.parse_args()
     job = json.load(sys.stdin if a.job == "-" else open(a.job, encoding="utf8"))
     name = a.name or os.path.splitext(os.path.basename(a.out))[0]
-    r = write_3mf(job["parts"], a.out, name=name, quality=a.quality,
-                  extras=job.get("project_overrides"), printer=a.printer)
+    try:
+        r = write_3mf(job["parts"], a.out, name=name, quality=a.quality,
+                      extras=job.get("project_overrides"), printer=a.printer)
+    except ProfileError as e:
+        raise SystemExit("ERROR: %s" % e)
     print("%(path)s  %(parts)d parts  %(triangles)d triangles  %(bytes)d bytes" % r)
     print("  printer   %s, placed at %.1f, %.1f, tower at %.1f, %.1f"
           % (r["printer"], r["placed_at"][0], r["placed_at"][1],

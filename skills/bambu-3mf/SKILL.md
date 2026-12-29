@@ -3,10 +3,10 @@ name: bambu-3mf
 description: Build 3D objects and export them as 3MF files that Bambu Studio opens with the right colors on the right parts — one closed solid per color, each bound to its own filament and extruder, at test / good / extrafine quality. Use when asked to create, model, or export a 3D object for printing, to write or fix a 3MF (multicolor or single color), when colors land on the wrong filament or come in grey in Bambu Studio / PrusaSlicer, when a slicer shows "The 3mf file has invalid config", when a Color Count or Import Model dialog is clustering colors, or when working with AMS / multi-material assignment.
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: Alex Falcão
   homepage: https://www.alexfalcao.pro.br
-  verified_against: BambuStudio 02.08.02.61 (macOS); sliced on H2C and A1 profiles
+  verified_against: BambuStudio 02.08.02.61, 02.09.02.62 and 02.09.02.65 (macOS); sliced on H2C and A1 profiles, 0.4 nozzle
 ---
 
 # Bambu-compatible 3MF
@@ -51,7 +51,7 @@ json.dump({"parts": [
 ]}, open("job.json", "w"))
 PY
 
-# 2. write the 3MF  (--printer h2c | a1 | p1s | x1c, default h2c)
+# 2. write the 3MF  (--printer h2c | a1 | p1s | x1c, default h2c; 0.4 nozzle)
 python3 $S/write_3mf.py job.json coaster.3mf --quality good --printer h2c
 
 # 3. validate before handing it over
@@ -86,8 +86,9 @@ and the 3MF stops being a comfortable file to hand around.
    (`BambuStudio-MyTool`) makes it abort the load entirely.
 2. **`project_settings.config` must be a complete profile.** A config carrying
    only `filament_colour`/`filament_type` is accepted by the parser and ignored
-   when the preset bundle is rebuilt. That is why the skill ships
-   `assets/project_template.json` (567 keys, dumped from Bambu itself).
+   when the preset bundle is rebuilt. That is why the
+   skill needs Bambu Studio installed: `scripts/installed_profile.py` asks it to
+   export its own profile (~600 keys) the first time each printer is used.
 3. **One closed solid per color.** Each part must be watertight on its own:
    `solids.audit()` must report `open_edges == 0`. Parts may touch face to face;
    they must not interpenetrate.
@@ -111,11 +112,12 @@ and the 3MF stops being a comfortable file to hand around.
    and neither starts with `filament`. The full list lives in
    `assets/per_filament_keys.json`. None of these errors is a read error: the
    file opens and the slice fails.
-9. **The template must come from RESOLVED presets.** System presets carry only
+9. **The profile must come from RESOLVED presets.** System presets carry only
    what overrides their `inherits` parent, with gcode arriving via `include`.
    Feed the raw file to the CLI and the rest falls back to Slic3r defaults —
    `printable_height: "100"` on a 325 mm machine, one `extruder_type` for two
-   extruders. Use `scripts/resolve_preset.py`.
+   extruders. `scripts/installed_profile.py` resolves them
+   first.
 10. **The wipe tower belongs in the box every extruder reaches**, which on a
    two-nozzle machine is the intersection of `extruder_printable_area`, not the
    bed. The stock `wipe_tower_x: 15` is unreachable by the H2C's second extruder.
@@ -126,10 +128,9 @@ and the 3MF stops being a comfortable file to hand around.
 scripts/write_3mf.py     writer + QUALITY table + machine profiles; CLI or import
 scripts/validate_3mf.py  structural + profile-sizing checks, exit 1 on failure
 scripts/solids.py        watertight primitives: box, cylinder, ring, extrude, revolve, audit
-scripts/resolve_preset.py  flattens a system preset (inherits + include) for regeneration
-assets/project_template.json  resolved H2C profile, one entry per filament array
-assets/machine_deltas.json    A1 / P1S / X1C as the ~200 keys that differ
-assets/per_filament_keys.json the 145 keys replicated per color
+scripts/installed_profile.py  profile exported by the installed Bambu Studio, cached
+scripts/resolve_preset.py  flattens a system preset (inherits + include)
+assets/per_filament_keys.json the 161 keys replicated per color
 reference/format.md      package anatomy, every gotcha, how to retarget the printer
 reference/validation.md  validation recipes, including slicing through the Bambu CLI
 ```
@@ -152,10 +153,9 @@ inverted normals loads, then slices inside out.
 
 ## Other printers
 
-`--printer h2c | a1 | p1s | x1c`. The template is the H2C (0.4 nozzle, 0.20mm
-Standard, PLA Basic); the other three ride on top as deltas, because they are
-single-extruder and their per-extruder arrays change length. The flush matrix
-follows `nozzles` on its own, so `a1` gets `N²` where `h2c` gets `2N²`.
+`--printer h2c | a1 | p1s | x1c`, always the 0.4 nozzle, 0.20mm Standard and PLA
+Basic. The flush matrix follows `nozzles` on its own, so `a1` gets `N²` where
+`h2c` gets `2N²`.
 
 | | bed | height | nozzles |
 |---|---|---|---|
@@ -166,8 +166,14 @@ follows `nozzles` on its own, so `a1` gets `N²` where `h2c` gets `2N²`.
 
 Opening a file on some other Bambu machine still works — the slicer substitutes
 presets and keeps the colors — but the ~68 kB of embedded gcode is the profile's,
-so send the right one. To add a machine, regenerate with `resolve_preset.py` +
-the CLI (recipe in `reference/format.md`).
+so send the right one. To add a machine, add its three preset names to `PRESETS`
+in `scripts/installed_profile.py`.
+
+The profiles are not in this repository: they belong to Bambu Studio (AGPL-3.0)
+and are read from the copy installed on the machine, then cached in
+`~/.cache/bambu-3mf`. If the program is not found, tell the user to install it
+and open it once, or to set `BAMBU_STUDIO` (executable) and `BBL_DATADIR` (data
+folder). Tested on macOS; the Windows and Linux paths are untested.
 
 ## Spending less filament on a multicolor plate
 

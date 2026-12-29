@@ -78,7 +78,12 @@ git clone https://github.com/alexjfalcao/bambu-3mf-skill
 cp -R bambu-3mf-skill/skills/bambu-3mf ~/.claude/skills/
 ```
 
-Python 3.9+, standard library only — no dependencies.
+Python 3.9+, standard library only — no Python dependencies.
+
+**Bambu Studio must be installed**, and opened at least once: the skill asks it for the
+printer profile the first time each printer is used and caches it in `~/.cache/bambu-3mf`.
+In an unusual location, set `BAMBU_STUDIO` (executable) and `BBL_DATADIR` (data folder).
+Tested on macOS; the Windows and Linux paths are untested.
 
 ---
 
@@ -137,7 +142,7 @@ python3 $S/validate_3mf.py coaster.3mf --job job.json
 
 Opening a file on some other Bambu machine still works — the slicer substitutes presets and
 keeps the colours — but the embedded gcode belongs to the profile, so send the right one.
-Adding a machine is a recipe in `reference/format.md`.
+To add a machine, add its preset names to `scripts/installed_profile.py`.
 
 ---
 
@@ -150,11 +155,10 @@ skills/bambu-3mf/
 │   ├── write_3mf.py                writer + quality table + machine profiles; CLI or import
 │   ├── validate_3mf.py             structural + profile-sizing checks, exit 1 on failure
 │   ├── solids.py                   watertight primitives: box, cylinder, ring, extrude, revolve, audit
-│   └── resolve_preset.py           flattens a system preset (inherits + include) for regeneration
+│   ├── installed_profile.py        profile exported by the installed Bambu Studio, cached
+│   └── resolve_preset.py           flattens a system preset (inherits + include)
 ├── assets/
-│   ├── project_template.json       resolved H2C profile, 567 keys, dumped from Bambu itself
-│   ├── machine_deltas.json         A1 / P1S / X1C as the ~200 keys that differ
-│   └── per_filament_keys.json      the 145 keys replicated per colour
+│   └── per_filament_keys.json      the 161 keys replicated per colour
 └── reference/
     ├── format.md                   package anatomy, every gotcha, how to retarget the printer
     └── validation.md               validation recipes, including slicing through the Bambu CLI
@@ -169,7 +173,7 @@ manifold (`solids.audit()` must report `open_edges == 0`).
 
 ## Verified against
 
-BambuStudio 02.08.02.61 (macOS), sliced on H2C and A1 profiles.
+BambuStudio 02.08.02.61 and 02.09.02.65 (macOS), sliced on H2C and A1 profiles.
 
 ---
 
@@ -187,4 +191,8 @@ Forge](https://www.alexfalcao.pro.br/mandala/)** ([repo](https://github.com/alex
 cloisonné mandalas for 3D printing, exported straight to a Bambu project with the colours
 already on the right extruders.
 
-MIT licensed.
+## License
+
+MIT licensed. The printer profiles are not part of this repository: the skill reads them
+from the Bambu Studio (AGPL-3.0) installed on your machine, and every 3MF it writes embeds
+one.
